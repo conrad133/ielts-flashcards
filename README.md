@@ -74,6 +74,13 @@ The existing workflow builds/tests pull requests. Merging to `main` triggers ima
 
 For Render, supply `DATABASE_URL` for an external PostgreSQL database when creating the Blueprint; no paid database is provisioned automatically.
 
+### Existing Render Docker Web Service
+
+- Use the repository root as build context and `./Dockerfile`. Leave Docker Command empty to run the image CMD. Render runs the web image separately from the Compose database.
+- Under Environment, set `DATABASE_URL` to a reachable PostgreSQL URI (for Render Postgres in the same account and region, copy the Internal Database URL). Keep the URL secret. The Compose hostname and SSH loopback address are not usable here. A new database does not copy existing AWS profiles.
+- Set `COOKIE_SECURE=true` for HTTPS. Leave PORT managed by Render. Set Health Check Path to `/api/health`.
+- Deploy the desired revision and verify HTTP 200 with `status: ok` and `database: postgresql`. Missing DATABASE_URL stops startup. Check credentials for 28P01 or schema privileges for 42501.
+
 ## Seed vocabulary and desktop
 
 Edit `server/data/words.json` to change the seed for new profiles. Existing profiles keep their data; the ↺ action restores seed vocabulary for the current profile and resets word progress. IELTS targets are retained.

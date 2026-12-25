@@ -1,3 +1,4 @@
+import { setTimeout as delay } from "node:timers/promises";
 import express from "express";
 import compression from "compression";
 import pg from "pg";
@@ -14,11 +15,27 @@ const data = JSON.parse(
   fs.readFileSync(path.join(__dirname, "data", "words.json"), "utf-8")
 );
 
-if (!process.env.DATABASE_URL) throw new Error("DATABASE_URL is required. See .env.example and README.md.");
+if (!process.env.DATABASE_URL?.trim()) {
+  throw new Error("DATABASE_URL is required. On Render, set it in Environment to the PostgreSQL connection URL. See README.md.");
+}
 const pool = new pg.Pool({ connectionString: process.env.DATABASE_URL, connectionTimeoutMillis: 4000, query_timeout: 4000, statement_timeout: 4000 });
 pool.on("error", (err) => console.error("PostgreSQL connection error:", err.message));
 const store = createStateStore(pool, data);
-await store.migrate();
+// Migration is idempotent. Only retry transient connection failures.
+const transient = new Set(["ECONNREFUSED", "ECONNRESET", "ETIMEDOUT", "EAI_AGAIN", "57P03"]);
+for (let attempt = 1; ; attempt++) {
+  try {
+    await store.migrate();
+    break;
+  } catch (err) {
+    if (attempt >= 4 || !transient.has(err.code)) {
+      await pool.end();
+      throw new Error(`PostgreSQL startup failed (${err.code || "connection or migration error"}). Check DATABASE_URL, database availability and schema permissions.`);
+    }
+    console.warn(`PostgreSQL unavailable (${err.code}), retrying startup (${attempt}/3).`);
+    await delay(1000 * 2 ** (attempt - 1));
+  }
+}
 
 const app = express();
 app.use(express.json({ limit: "10mb" }));
@@ -179,8 +196,8 @@ app.use((err, _req, res, _next) => {
   res.status(status).json({ error: status === 503 ? "Không kết nối được database. Dữ liệu trên máy vẫn được giữ; hãy thử lại." : "Dữ liệu gửi lên không hợp lệ hoặc quá lớn." });
 });
 
-const server = app.listen(PORT, () => {
-  console.log(`✅ IELTS Flashcards chạy tại http://localhost:${PORT}`);
+const server = app.listen(PORT, "0.0.0.0", () => {
+  console.log(`✅ IELTS Flashcards chạy tại http://0.0.0.0:${PORT}`);
 });
 
 for (const signal of ["SIGTERM", "SIGINT"]) {
